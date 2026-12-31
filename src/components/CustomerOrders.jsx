@@ -10,8 +10,12 @@ import {
   setFavorite,
   verifyPayment,
 } from "../api/ordersApi";
+import { distance, rupees } from "../utils/format";
+import { orderTitle } from "../utils/order";
+import { dishToText } from "../utils/plate";
 import OrderDish from "./OrderDish";
 import OrderTracker from "./OrderTracker";
+import Plate from "./Plate";
 import StarRating from "./StarRating";
 
 const cancellableStatuses = new Set([
@@ -20,27 +24,30 @@ const cancellableStatuses = new Set([
   ORDER_STATUS.KITCHEN_ASSIGNED,
 ]);
 
-/** Inline star + review form for a delivered, not-yet-rated order. */
+const isOpen = (order) =>
+  ![ORDER_STATUS.DELIVERED, ORDER_STATUS.CANCELLED].includes(order.status);
+
+/** Stars first; the review box opens once a rating is chosen. */
 function ReviewForm({ onSubmit, submitting }) {
   const [rating, setRating] = useState(0);
   const [review, setReview] = useState("");
   return (
-    <div className="review-form">
+    <div className="review">
+      <span>How was it?</span>
       <StarRating value={rating} onChange={setRating} />
-      <textarea
-        className="ai-input"
-        rows={2}
-        placeholder="Add a review (optional)"
-        value={review}
-        onChange={(e) => setReview(e.target.value)}
-      />
-      <button
-        className="btn secondary"
-        disabled={submitting || rating < 1}
-        onClick={() => onSubmit(rating, review)}
-      >
-        {submitting ? "Saving…" : "Submit review"}
-      </button>
+      {rating > 0 ? (
+        <div className="inline-form">
+          <input
+            aria-label="Review (optional)"
+            placeholder="Tell the kitchen what you thought (optional)"
+            value={review}
+            onChange={(e) => setReview(e.target.value)}
+          />
+          <button className="btn" disabled={submitting} onClick={() => onSubmit(rating, review)}>
+            {submitting ? "Sending…" : "Send review"}
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -105,9 +112,9 @@ function CustomerOrders({ refreshKey }) {
         amount: p.amountPaise,
         currency: p.currency,
         order_id: p.razorpayOrderId,
-        name: "Cloud Kitchen",
-        description: `Order #${order.orderId}`,
-        theme: { color: "#f9a826" },
+        name: "Crave",
+        description: `Order ${order.orderId}`,
+        theme: { color: "#451A3D" },
         modal: { ondismiss: () => setPayingId(null) },
         handler: async (resp) => {
           try {
@@ -175,113 +182,93 @@ function CustomerOrders({ refreshKey }) {
     return [...orders].sort((a, b) => b.orderId - a.orderId);
   }, [orders]);
 
-  return (
-    <section className="panel">
-      <div className="panel-header">
-        <h2>My Orders</h2>
-        <button
-          className="btn secondary"
-          onClick={() => loadOrders()}
-          disabled={isLoading}
-        >
-          {isLoading ? "Refreshing..." : "Refresh"}
-        </button>
-      </div>
+  const active = sortedOrders.filter(isOpen);
+  const past = sortedOrders.filter((o) => !isOpen(o));
 
-      {errorMessage ? <p className="error-text">{errorMessage}</p> : null}
+  function renderOrder(order) {
+    const title = orderTitle(order);
+    return (
+      <li className={`order ${isOpen(order) ? "" : "past"}`} key={order.orderId}>
+        <Plate still text={order.dishSummary ? dishToText(order) : title} />
+        <div className="order-body">
+          <div className="order-head">
+            <h3>{title}</h3>
+            <button
+              type="button"
+              className={`fav ${order.favorite ? "on" : ""}`}
+              onClick={() => handleFavorite(order)}
+              aria-pressed={Boolean(order.favorite)}
+              aria-label={order.favorite ? "Remove from favourites" : "Add to favourites"}
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 20C2 13 2 5 7.5 4.5 10 4.3 11.5 6 12 7.5 12.5 6 14 4.3 16.5 4.5 22 5 22 13 12 20Z" />
+              </svg>
+            </button>
+          </div>
+          <p className="order-meta">
+            Order {order.orderId} from {order.kitchenName || `kitchen ${order.kitchenId}`}
+            {order.distanceKm != null ? `, ${distance(order.distanceKm)} away` : ""}
+          </p>
 
-      {!isLoading && sortedOrders.length === 0 ? (
-        <p className="meta-line">No orders found for the authenticated customer.</p>
-      ) : null}
+          <OrderTracker status={order.status} minutes={order.totalPrepTime} />
+          <OrderDish order={order} />
 
-      <div className="order-list">
-        {sortedOrders.map((order) => (
-          <article className="order-card" key={order.orderId}>
-            <div className="order-head">
-              <h3>Order #{order.orderId}</h3>
-              <div className="order-head-right">
-                <button
-                  type="button"
-                  className={`fav-btn ${order.favorite ? "on" : ""}`}
-                  onClick={() => handleFavorite(order)}
-                  title={order.favorite ? "Remove from favourites" : "Add to favourites"}
-                  aria-label="Toggle favourite"
-                >
-                  {order.favorite ? "♥" : "♡"}
-                </button>
-                <span className={`badge status-${order.status?.toLowerCase()}`}>
-                  {order.status}
-                </span>
+          {order.status === ORDER_STATUS.DELIVERED ? (
+            order.rating ? (
+              <div className="review">
+                <StarRating value={order.rating} />
+                {order.review ? <span>“{order.review}”</span> : null}
               </div>
-            </div>
+            ) : (
+              <ReviewForm
+                submitting={ratingId === order.orderId}
+                onSubmit={(r, rv) => handleRate(order.orderId, r, rv)}
+              />
+            )
+          ) : null}
 
-            <div className="order-meta">
-              <span>
-                {order.kitchenName || `Kitchen #${order.kitchenId}`}
-                {order.distanceKm != null ? ` · ${order.distanceKm} km` : ""}
-              </span>
-              <span>Rs. {order.totalPrice?.toFixed?.(2) ?? order.totalPrice}</span>
-              <span>{order.totalPrepTime} min</span>
-            </div>
-
-            <OrderTracker status={order.status} />
-
-            <OrderDish order={order} />
-
-            {order.status === ORDER_STATUS.DELIVERED ? (
-              order.rating ? (
-                <div className="rated">
-                  <StarRating value={order.rating} />
-                  {order.review ? <p className="meta-line">“{order.review}”</p> : null}
-                </div>
-              ) : (
-                <ReviewForm
-                  submitting={ratingId === order.orderId}
-                  onSubmit={(r, rv) => handleRate(order.orderId, r, rv)}
-                />
-              )
-            ) : null}
-
-            <div className="action-row">
-              {order.paymentStatus === "PAID" ? (
-                <span className="badge status-delivered">✅ Paid</span>
-              ) : order.status !== ORDER_STATUS.CANCELLED ? (
-                <button
-                  className="btn primary"
-                  onClick={() => handlePay(order)}
-                  disabled={payingId === order.orderId}
-                >
-                  {payingId === order.orderId
-                    ? "Opening…"
-                    : `Pay Rs. ${order.totalPrice?.toFixed?.(2) ?? order.totalPrice}`}
-                </button>
-              ) : null}
-
-              <button
-                className="btn ghost"
-                onClick={() => handleReorder(order.orderId)}
-                disabled={busyId === order.orderId}
-              >
-                {busyId === order.orderId ? "Reordering…" : "🔁 Reorder"}
+          <div className="order-actions">
+            {order.paymentStatus === "PAID" ? (
+              <span className="paid">Paid {rupees(order.totalPrice)}</span>
+            ) : order.status !== ORDER_STATUS.CANCELLED ? (
+              <button className="btn primary" onClick={() => handlePay(order)} disabled={payingId === order.orderId}>
+                {payingId === order.orderId ? "Opening payment…" : `Pay ${rupees(order.totalPrice)}`}
               </button>
-            </div>
-
-            {cancellableStatuses.has(order.status) ? (
-              <div className="action-row">
-                <button
-                  className="btn danger"
-                  onClick={() => handleCancel(order.orderId)}
-                  disabled={activeCancelOrderId === order.orderId}
-                >
-                  {activeCancelOrderId === order.orderId
-                    ? "Cancelling..."
-                    : "Cancel Order"}
-                </button>
-              </div>
             ) : null}
-          </article>
-        ))}
-      </div>
+            <button className="btn" onClick={() => handleReorder(order.orderId)} disabled={busyId === order.orderId}>
+              {busyId === order.orderId ? "Ordering…" : "Order again"}
+            </button>
+            {cancellableStatuses.has(order.status) ? (
+              <button
+                className="btn quiet danger"
+                onClick={() => handleCancel(order.orderId)}
+                disabled={activeCancelOrderId === order.orderId}
+              >
+                {activeCancelOrderId === order.orderId ? "Cancelling…" : "Cancel order"}
+              </button>
+            ) : null}
+          </div>
+        </div>
+      </li>
+    );
+  }
+
+  return (
+    <section className="wrap wide orders">
+      {errorMessage ? <p className="error-text" role="alert">{errorMessage}</p> : null}
+
+      {active.length || !past.length ? <h2>On the way to you</h2> : null}
+      {!isLoading && sortedOrders.length === 0 ? (
+        <p className="empty">Nothing cooking yet. Describe a dish above and it will show up here.</p>
+      ) : null}
+      <ul className="order-list">{active.map(renderOrder)}</ul>
+
+      {past.length ? (
+        <>
+          <h2>Past orders</h2>
+          <ul className="order-list">{past.map(renderOrder)}</ul>
+        </>
+      ) : null}
     </section>
   );
 }

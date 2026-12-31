@@ -1,29 +1,22 @@
-const STEPS = [
-  { key: "KITCHEN_ASSIGNED", label: "Assigned" },
-  { key: "COOKING", label: "Cooking" },
-  { key: "READY", label: "Ready" },
-  { key: "DELIVERED", label: "Delivered" },
-];
+import { statusLabel } from "../utils/format";
 
-/** Horizontal progress tracker for an order's live status. */
-function OrderTracker({ status }) {
-  if (status === "CANCELLED") {
-    return <div className="tracker-cancelled">Order cancelled</div>;
-  }
+const STEPS = ["KITCHEN_ASSIGNED", "COOKING", "READY", "DELIVERED"];
 
-  const current = Math.max(0, STEPS.findIndex((s) => s.key === status));
+/** Where an order is, as one filling line with a plain-language status. */
+function OrderTracker({ status, minutes }) {
+  if (status === "CANCELLED") return <p className="track-label cancelled">Cancelled</p>;
+  const at = Math.max(0, STEPS.indexOf(status));
+  const waiting = at < 2 && minutes;
 
   return (
-    <div className="tracker">
-      {STEPS.map((step, i) => {
-        const state = i < current ? "done" : i === current ? "active" : "";
-        return (
-          <div className={`tracker-step ${state}`} key={step.key}>
-            <span className="tracker-dot" />
-            <span className="tracker-label">{step.label}</span>
-          </div>
-        );
-      })}
+    <div className="track">
+      <p className="track-label" aria-live="polite">
+        {statusLabel(status)}
+        {waiting ? <span> about {minutes} min to cook</span> : null}
+      </p>
+      <div className="track-line" aria-hidden="true">
+        <i style={{ transform: `scaleX(${(at + 0.5) / (STEPS.length - 0.5)})` }} className={at === 1 ? "live" : ""} />
+      </div>
     </div>
   );
 }

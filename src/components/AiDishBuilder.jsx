@@ -1,54 +1,47 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { getAiErrorMessage, parseDish } from "../api/aiApi";
-import { createCustomOrder } from "../api/ordersApi";
-import { getApiErrorMessage } from "../api/ordersApi";
-import { foodEmoji } from "../utils/foodEmoji";
-import Logo from "./Logo";
+import { createCustomOrder, getApiErrorMessage } from "../api/ordersApi";
+import { distance, rupees } from "../utils/format";
+import { prefersReducedMotion, withTransition } from "../utils/motion";
+import { dishToText, readSpice, writeSpice } from "../utils/plate";
+import DishTicket from "./DishTicket";
+import Plate from "./Plate";
+import SpiceDial from "./SpiceDial";
 
 const EXAMPLES = [
-  "Boneless chicken in tomato gravy, medium spicy, extra garlic, less oil",
-  "Spicy paneer with extra coriander, homemade style",
-  "Jain veg hakka noodles, no onion no garlic, dry",
+  { name: "Chicken in tomato gravy", text: "Boneless chicken in tomato gravy, medium spicy, extra garlic, less oil" },
+  { name: "Homestyle paneer", text: "Spicy paneer with extra coriander, homemade style" },
+  { name: "Jain hakka noodles", text: "Jain veg hakka noodles with capsicum and carrot, no onion no garlic, dry" },
 ];
 
 // Fallback delivery location (city centre) used if the browser denies geolocation,
 // so nearest-kitchen routing still works in the demo.
 const DEFAULT_LOCATION = { lat: 22.7196, lng: 75.8577 };
 
-// One-tap AI transforms applied to the current dish.
-const TRANSFORMS = [
-  { label: "🥗 Healthier", instr: "make it a healthier version: less oil, grilled or steamed, no cream" },
-  { label: "🌱 Make vegan", instr: "make it fully vegan: no meat, egg, paneer, or dairy" },
-  { label: "💪 High protein", instr: "make it a high-protein version" },
-];
-
-function confidenceClass(c) {
-  if (c == null) return "";
-  if (c >= 80) return "conf-high";
-  if (c >= 50) return "conf-mid";
-  return "conf-low";
-}
-
-function Detail({ label, value }) {
+function Placed({ order, onAgain }) {
+  const missing = order.missingItems || [];
   return (
-    <div className="dish-detail">
-      <span className="dish-detail-label">{label}</span>
-      <span className="dish-detail-value">{value || "—"}</span>
-    </div>
-  );
-}
-
-function TagRow({ label, tags }) {
-  return (
-    <div className="dish-tagrow">
-      <span className="dish-detail-label">{label}</span>
-      <div className="catalog-row">
-        {tags.map((tag) => (
-          <span className="pill" key={tag}>
-            {tag}
-          </span>
-        ))}
-      </div>
+    <div className="placed" role="status">
+      <h1>Order {order.orderId} is in</h1>
+      <p className="lede">
+        {order.kitchenName || `Kitchen ${order.kitchenId}`} is making it
+        {order.distanceKm != null ? `, ${distance(order.distanceKm)} from you` : ""}.
+      </p>
+      <dl className="figures">
+        <div><dt>Total</dt><dd>{rupees(order.totalPrice)}</dd></div>
+        <div><dt>Ready in about</dt><dd>{order.totalPrepTime} min</dd></div>
+      </dl>
+      {typeof order.matchScore === "number" ? (
+        <p className="note">
+          {order.matchScore >= 100
+            ? "The kitchen has every ingredient in stock."
+            : missing.length
+            ? `The kitchen still needs to get: ${missing.join(", ")}.`
+            : `The kitchen has ${order.matchScore}% of the ingredients in stock.`}
+        </p>
+      ) : null}
+      {order.substitutions?.length ? <p className="note">Swapped: {order.substitutions.join(", ")}.</p> : null}
+      <button className="btn primary" onClick={onAgain}>Order another dish</button>
     </div>
   );
 }
@@ -58,15 +51,16 @@ function AiDishBuilder({ onOrderCreated }) {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
   const [dish, setDish] = useState(null);
-
-  const [quantity, setQuantity] = useState(1);
   const [isPlacing, setIsPlacing] = useState(false);
   const [placed, setPlaced] = useState(null);
+  const [placedText, setPlacedText] = useState("");
   const [location, setLocation] = useState(null);
   const [builtText, setBuiltText] = useState("");
   const [listening, setListening] = useState(false);
   const [voiceConfidence, setVoiceConfidence] = useState(null);
-  const [refineText, setRefineText] = useState("");
+  const typing = useRef(null);
+
+  const stopTyping = () => clearInterval(typing.current);
 
   useEffect(() => {
     if (navigator.geolocation) {
@@ -76,51 +70,51 @@ function AiDishBuilder({ onOrderCreated }) {
         { timeout: 5000 }
       );
     }
+    return () => clearInterval(typing.current);
   }, []);
 
+  function edit(value) {
+    stopTyping();
+    setText(value);
+  }
+
+  /** Write an example out letter by letter, so the plate fills as it goes. */
+  function typeOut(example) {
+    stopTyping();
+    setError("");
+    if (prefersReducedMotion()) {
+      setText(example);
+      return;
+    }
+    let i = 0;
+    typing.current = setInterval(() => {
+      i += 1;
+      setText(example.slice(0, i));
+      if (i >= example.length) stopTyping();
+    }, 20);
+  }
+
   async function buildFromText(sourceText) {
+    stopTyping();
     const t = (sourceText || "").trim();
     if (!t) {
-      setError("Describe the dish you want.");
+      setError("Describe the dish you want first.");
       return;
     }
     setError("");
-    setDish(null);
-    setPlaced(null);
     setIsLoading(true);
     try {
       const result = await parseDish(t);
-      setDish(result);
-      setBuiltText(t);
-      setQuantity(1);
+      withTransition(() => {
+        setDish(result);
+        setBuiltText(t);
+        setText(t);
+        setIsLoading(false);
+      });
     } catch (err) {
       setError(getAiErrorMessage(err));
-    } finally {
       setIsLoading(false);
     }
-  }
-
-  function handleBuild(event) {
-    event.preventDefault();
-    buildFromText(text);
-  }
-
-  function applyTransform(instr) {
-    const nt = `${builtText}. Now ${instr}.`;
-    setText(nt);
-    buildFromText(nt);
-  }
-
-  // Add to / refine the current dish WITHOUT losing the original prompt.
-  function applyRefine(event) {
-    event.preventDefault();
-    const add = refineText.trim();
-    if (!add) return;
-    const base = builtText || text;
-    const nt = `${base}. Also, ${add}.`;
-    setText(nt);
-    setRefineText("");
-    buildFromText(nt);
   }
 
   // Voice → text using the browser's free Web Speech API.
@@ -141,6 +135,7 @@ function AiDishBuilder({ onOrderCreated }) {
     rec.onresult = (e) => {
       const res = e.results[0][0];
       const heard = res.transcript;
+      stopTyping();
       setText((prev) => (prev ? `${prev} ${heard}` : heard));
       setVoiceConfidence(res.confidence ? Math.round(res.confidence * 100) : null);
     };
@@ -164,20 +159,23 @@ function AiDishBuilder({ onOrderCreated }) {
     }
   }
 
-  async function handlePlaceOrder() {
+  async function handlePlaceOrder(quantity) {
     setError("");
     setIsPlacing(true);
     try {
       const loc = location || DEFAULT_LOCATION;
       const result = await createCustomOrder({
         ...dish,
-        quantity: Number(quantity) || 1,
+        quantity,
         customerLat: loc.lat,
         customerLng: loc.lng,
       });
-      setPlaced(result);
-      setDish(null);
-      setText("");
+      withTransition(() => {
+        setPlacedText(dishToText(dish));
+        setPlaced(result);
+        setDish(null);
+        setText("");
+      });
       if (onOrderCreated) onOrderCreated();
     } catch (err) {
       setError(getApiErrorMessage(err));
@@ -186,259 +184,90 @@ function AiDishBuilder({ onOrderCreated }) {
     }
   }
 
-  const isNonVeg = dish?.dishType === "NON_VEG";
+  function backToForm(nextText = text) {
+    withTransition(() => {
+      setDish(null);
+      setError("");
+      setText(nextText);
+    });
+  }
+
+  const plateText = placed ? placedText : dish ? dishToText(dish) : text;
 
   return (
-    <section className="panel ai-hero">
-      <div className="ai-hero-head">
-        <span className="ai-hero-emoji"><Logo size={54} /></span>
-        <div>
-          <h2>What are you craving?</h2>
-          <p>
-            Describe any dish in your own words — AI builds the recipe, price &amp;
-            nutrition, then sends it to your nearest kitchen.
-          </p>
+    <section className="hero">
+      <div className="hero-inner">
+        <div className="hero-main">
+          {placed ? (
+            <Placed order={placed} onAgain={() => withTransition(() => setPlaced(null))} />
+          ) : dish ? (
+            <DishTicket
+              key={builtText}
+              dish={dish}
+              isLoading={isLoading}
+              isPlacing={isPlacing}
+              error={error}
+              onRefine={(change) => buildFromText(`${builtText.replace(/\.?$/, ".")} ${change}`)}
+              onSuggestion={backToForm}
+              onPlace={handlePlaceOrder}
+              onDiscard={() => backToForm()}
+            />
+          ) : (
+            <form className="ask" onSubmit={(e) => { e.preventDefault(); buildFromText(text); }}>
+              <h1>Order a dish that isn&apos;t on any menu</h1>
+              <p className="lede">
+                Describe it in your own words. We write the recipe, and the nearest kitchen cooks it.
+              </p>
+              <div className={`ask-box ${listening ? "listening" : ""}`}>
+                <textarea
+                  id="dish-text"
+                  aria-label="Describe your dish"
+                  rows={3}
+                  value={text}
+                  placeholder="Paneer in palak gravy, lots of garlic, not too oily…"
+                  onChange={(event) => edit(event.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                      e.preventDefault();
+                      if (!isLoading) buildFromText(text);
+                    }
+                  }}
+                />
+                <div className="ask-actions">
+                  <button type="button" className="btn quiet" onClick={startVoice} disabled={listening}>
+                    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
+                      <rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor" />
+                      <path d="M5 11c0 9 14 9 14 0M12 18v3" />
+                    </svg>
+                    {listening ? "Listening…" : "Speak"}
+                  </button>
+                  <button type="submit" className="btn primary" disabled={isLoading}>
+                    {isLoading ? "Writing the recipe…" : "Write the recipe"}
+                  </button>
+                </div>
+              </div>
+
+              {voiceConfidence != null && voiceConfidence < 60 ? (
+                <p className="note">That was hard to hear. Check the text before you continue.</p>
+              ) : null}
+              {error ? <p className="error-text" role="alert">{error}</p> : null}
+
+              <SpiceDial value={readSpice(text)} onChange={(level) => edit(writeSpice(text, level))} />
+
+              <div className="chips">
+                <span className="chips-label">Try</span>
+                {EXAMPLES.map((x) => (
+                  <button type="button" key={x.name} className="chip" onClick={() => typeOut(x.text)}>{x.name}</button>
+                ))}
+              </div>
+            </form>
+          )}
+        </div>
+
+        <div className="hero-plate">
+          <Plate text={plateText} lid={Boolean(placed)} tossing={isLoading} />
         </div>
       </div>
-
-      <form onSubmit={handleBuild}>
-        <textarea
-          id="dish-text"
-          className="ai-input hero-input"
-          rows={2}
-          value={text}
-          placeholder="e.g. boneless chicken in tomato gravy, medium spicy, extra garlic, less oil"
-          onChange={(event) => setText(event.target.value)}
-        />
-
-        <div className="ai-examples">
-          <span className="ai-examples-label">Try:</span>
-          {EXAMPLES.map((example) => (
-            <button
-              type="button"
-              key={example}
-              className="hero-pill"
-              onClick={() => setText(example)}
-            >
-              {example}
-            </button>
-          ))}
-        </div>
-
-        <div className="hero-actions">
-          <button
-            type="button"
-            className={`btn hero-mic ${listening ? "on" : ""}`}
-            onClick={startVoice}
-          >
-            {listening ? "🎙️ Listening…" : "🎤 Speak"}
-          </button>
-          <button type="submit" className="btn hero-cta" disabled={isLoading}>
-            {isLoading ? "Cooking up your dish…" : "✨ Build with AI"}
-          </button>
-        </div>
-
-        {voiceConfidence != null ? (
-          <p className="voice-conf">
-            🎧 Heard you with <strong>{voiceConfidence}%</strong> confidence
-            {voiceConfidence < 60 ? " — tweak the text above before building." : ""}.
-          </p>
-        ) : null}
-      </form>
-
-      {error ? <p className="error-text">{error}</p> : null}
-
-      {placed ? (
-        <div className="success-box">
-          <p>
-            ✅ Order <strong>#{placed.orderId}</strong> placed — routed to your nearest kitchen:{" "}
-            <strong>{placed.kitchenName || `Kitchen #${placed.kitchenId}`}</strong>
-            {placed.distanceKm != null ? ` · ${placed.distanceKm} km away` : ""}.
-          </p>
-          <p>
-            Total: <strong>Rs. {placed.totalPrice}</strong> · Prep time: {placed.totalPrepTime} min · Status: {placed.status}
-          </p>
-          {typeof placed.matchScore === "number" ? (
-            placed.matchScore >= 100 ? (
-              <p className="match-line full">✓ Every ingredient is in stock at this kitchen — no sourcing needed.</p>
-            ) : (
-              <p className="match-line partial">
-                {placed.matchScore}% of ingredients in-house
-                {placed.missingItems?.length
-                  ? ` · sourcing: ${placed.missingItems.join(", ")}`
-                  : ""}
-                .
-              </p>
-            )
-          ) : null}
-          {placed.substitutions?.length ? (
-            <p className="match-line swap">🔄 Smart swap: {placed.substitutions.join(", ")}.</p>
-          ) : null}
-        </div>
-      ) : null}
-
-      {dish ? (
-        <div className="dish-card">
-          <div className="order-head">
-            <div className="dish-title">
-              <span className="dish-emoji">{foodEmoji(dish)}</span>
-              <h3>{dish.summary || "Your custom dish"}</h3>
-            </div>
-            <div className="dish-head-badges">
-              {typeof dish.confidence === "number" && dish.confidence > 0 ? (
-                <span className={`conf-badge ${confidenceClass(dish.confidence)}`}>
-                  AI understood this {dish.confidence}%
-                </span>
-              ) : null}
-              <span className={`badge ${isNonVeg ? "status-cancelled" : "status-delivered"}`}>
-                {isNonVeg ? "NON-VEG" : "VEG"}
-              </span>
-            </div>
-          </div>
-
-          <div className="dish-grid">
-            {dish.protein ? <Detail label="Protein" value={dish.protein} /> : null}
-            <Detail label="Cooking style" value={dish.cookingStyle} />
-            <Detail label="Spice" value={dish.spiceLevel} />
-            <Detail label="Oil" value={dish.oilLevel} />
-          </div>
-
-          {dish.ingredientSpecs?.length ? (
-            <div className="dish-tagrow">
-              <span className="dish-detail-label">Ingredients</span>
-              <div className="catalog-row">
-                {dish.ingredientSpecs.map((s) => (
-                  <span
-                    className={`pill role-${(s.role || "core").toLowerCase()}`}
-                    key={s.name}
-                    title={
-                      s.role === "SUBSTITUTABLE" && s.substitute
-                        ? `Can swap for ${s.substitute}`
-                        : s.role === "OPTIONAL"
-                        ? "Can be skipped"
-                        : "Essential"
-                    }
-                  >
-                    {s.name}
-                    {s.role === "OPTIONAL" ? " · optional" : ""}
-                    {s.role === "SUBSTITUTABLE" && s.substitute ? ` 🔄 ${s.substitute}` : ""}
-                  </span>
-                ))}
-              </div>
-            </div>
-          ) : dish.ingredients?.length ? (
-            <TagRow label="Ingredients" tags={dish.ingredients} />
-          ) : null}
-          {dish.dietaryTags?.length ? (
-            <TagRow label="Dietary" tags={dish.dietaryTags} />
-          ) : null}
-          {dish.specialInstructions ? (
-            <p className="meta-line">
-              <strong>Special instructions:</strong> {dish.specialInstructions}
-            </p>
-          ) : null}
-
-          <div className="dish-tagrow">
-            <span className="dish-detail-label">Tweak with AI</span>
-            <div className="catalog-row">
-              {TRANSFORMS.map((t) => (
-                <button
-                  type="button"
-                  key={t.label}
-                  className="pill ai-example"
-                  disabled={isLoading}
-                  onClick={() => applyTransform(t.instr)}
-                >
-                  {t.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {dish.nutrition && dish.nutrition.calories != null ? (
-            <div className="nutri-row">
-              <div className="nutri-tile">
-                <span className="nutri-value">{dish.nutrition.calories ?? "—"}</span>
-                <span className="nutri-label">kcal</span>
-              </div>
-              <div className="nutri-tile">
-                <span className="nutri-value">{dish.nutrition.proteinGrams ?? "—"}g</span>
-                <span className="nutri-label">Protein</span>
-              </div>
-              <div className="nutri-tile">
-                <span className="nutri-value">{dish.nutrition.carbsGrams ?? "—"}g</span>
-                <span className="nutri-label">Carbs</span>
-              </div>
-              <div className="nutri-tile">
-                <span className="nutri-value">{dish.nutrition.fatGrams ?? "—"}g</span>
-                <span className="nutri-label">Fat</span>
-              </div>
-            </div>
-          ) : null}
-
-          {dish.suggestions?.length ? (
-            <div className="dish-tagrow">
-              <span className="dish-detail-label">You might also like</span>
-              <div className="catalog-row">
-                {dish.suggestions.map((s) => (
-                  <button
-                    type="button"
-                    key={s}
-                    className="pill ai-example"
-                    onClick={() => {
-                      setText(s);
-                      setDish(null);
-                    }}
-                  >
-                    {s}
-                  </button>
-                ))}
-              </div>
-            </div>
-          ) : null}
-
-          <form className="refine-form" onSubmit={applyRefine}>
-            <span className="dish-detail-label">Not quite right? Add or change something</span>
-            <div className="refine-row">
-              <input
-                className="ai-input"
-                placeholder="e.g. add mushrooms, make it spicier, no onion"
-                value={refineText}
-                onChange={(event) => setRefineText(event.target.value)}
-              />
-              <button
-                type="submit"
-                className="btn secondary"
-                disabled={isLoading || !refineText.trim()}
-              >
-                {isLoading ? "Updating…" : "Update dish"}
-              </button>
-            </div>
-          </form>
-
-          <div className="action-row">
-            <div className="field" style={{ maxWidth: "120px" }}>
-              <label htmlFor="dish-qty">Quantity</label>
-              <input
-                id="dish-qty"
-                className="ai-input"
-                type="number"
-                min="1"
-                value={quantity}
-                onChange={(event) => setQuantity(event.target.value)}
-              />
-            </div>
-          </div>
-          <div className="action-row">
-            <button className="btn primary" onClick={handlePlaceOrder} disabled={isPlacing}>
-              {isPlacing ? "Placing…" : "🛒 Place this order"}
-            </button>
-            <button className="btn ghost" onClick={() => setDish(null)} disabled={isPlacing}>
-              Discard
-            </button>
-          </div>
-        </div>
-      ) : null}
     </section>
   );
 }

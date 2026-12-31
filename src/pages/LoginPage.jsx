@@ -1,21 +1,53 @@
-import { useState } from "react";
-import { login, signup } from "../api/authApi";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import Logo from "../components/Logo";
+import { login, signup } from "../api/authApi";
+import { Wordmark } from "../components/Logo";
+import Plate from "../components/Plate";
+import { navigateWithTransition, prefersReducedMotion, withTransition } from "../utils/motion";
 
 const DEMO_USERS = ["customer", "kitchen", "admin"];
 
 const ROLES = [
-  { value: "USER", label: "Customer" },
-  { value: "KITCHEN", label: "Kitchen / Restaurant" },
-  { value: "SUPPLIER", label: "Ingredient Supplier" },
+  { value: "USER", label: "Order food" },
+  { value: "KITCHEN", label: "Run a kitchen" },
+  { value: "SUPPLIER", label: "Supply ingredients" },
 ];
 
-function routeForRole(role, navigate) {
-  if (role === "USER") navigate("/");
-  else if (role === "KITCHEN") navigate("/kitchen");
-  else if (role === "SUPPLIER") navigate("/supplier");
-  else if (role === "ADMIN") navigate("/admin");
+const HOME = { USER: "/", KITCHEN: "/kitchen", SUPPLIER: "/supplier", ADMIN: "/admin" };
+
+const DISHES = [
+  "Paneer in palak gravy with extra garlic and cream",
+  "Egg biryani with onion, mint and cashew, medium spicy",
+  "Hakka noodles with chicken, capsicum and carrot, spicy",
+  "Fish in tomato curry with coriander and lemon, hot",
+];
+
+/** Types dishes one after another, so the plate beside it keeps cooking. */
+function useTypedDishes() {
+  const [still] = useState(prefersReducedMotion);
+  const [{ dish, length }, setAt] = useState({ dish: 0, length: still ? DISHES[0].length : 0 });
+
+  useEffect(() => {
+    if (still) return undefined;
+    const full = length >= DISHES[dish].length;
+    const id = setTimeout(
+      () => setAt(full ? { dish: (dish + 1) % DISHES.length, length: 0 } : { dish, length: length + 1 }),
+      full ? 3200 : 48
+    );
+    return () => clearTimeout(id);
+  }, [dish, length, still]);
+
+  return DISHES[dish].slice(0, length);
+}
+
+function Showcase() {
+  const typed = useTypedDishes();
+  return (
+    <div className="login-show" aria-hidden="true">
+      <div className="hero-plate"><Plate text={typed} /></div>
+      <p className="login-typed">{typed}<i /></p>
+    </div>
+  );
 }
 
 function LoginPage() {
@@ -42,9 +74,15 @@ function LoginPage() {
       const payload = JSON.parse(atob(data.token.split(".")[1]));
       localStorage.setItem("role", payload.role);
 
-      routeForRole(payload.role, navigate);
+      navigateWithTransition(navigate, HOME[payload.role] || "/");
     } catch (err) {
-      setError(isSignup ? "Could not create that account (username may be taken)." : "Invalid username or password.");
+      setError(
+        !err.response
+          ? "Can't reach Crave right now. Check your connection and try again."
+          : isSignup
+          ? "That username may already be taken. Try another one."
+          : "That username and password don't match. Try again."
+      );
     } finally {
       setIsLoading(false);
     }
@@ -57,87 +95,78 @@ function LoginPage() {
   }
 
   return (
-    <div className="auth-wrap">
-      <form className="auth-card" onSubmit={handleLogin}>
-        <div className="auth-brand">
-          <span className="auth-logo"><Logo size={40} /></span>
-          <span className="kicker">Crave</span>
-        </div>
+    <div className="login">
+      <Showcase />
+      <main className="login-side">
+        <form onSubmit={handleLogin}>
+          <Wordmark size={54} />
+          <h1>{isSignup ? "Make an account" : "Hungry? Sign in"}</h1>
 
-        <h1 className="auth-title">{isSignup ? "Create your account" : "Welcome back"}</h1>
-        <p className="auth-sub">
-          {isSignup
-            ? "Join as a customer, a kitchen, or an ingredient supplier."
-            : "Sign in to order food made exactly the way you imagine it."}
-        </p>
-
-        <div className="field">
-          <label htmlFor="login-username">Username</label>
-          <input
-            id="login-username"
-            placeholder="your username"
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
-            autoFocus
-          />
-        </div>
-
-        <div className="field">
-          <label htmlFor="login-password">Password</label>
-          <input
-            id="login-password"
-            type="password"
-            placeholder="••••••••"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-        </div>
-
-        {isSignup ? (
-          <div className="field">
-            <label htmlFor="signup-role">I am a…</label>
-            <select
-              id="signup-role"
-              className="ai-input"
-              value={role}
-              onChange={(e) => setRole(e.target.value)}
-            >
+          {isSignup ? (
+            <fieldset className="roles">
+              <legend>I want to</legend>
               {ROLES.map((r) => (
-                <option key={r.value} value={r.value}>{r.label}</option>
+                <label key={r.value}>
+                  <input type="radio" name="role" checked={role === r.value} onChange={() => setRole(r.value)} />
+                  {r.label}
+                </label>
               ))}
-            </select>
+            </fieldset>
+          ) : null}
+
+          <div className="field">
+            <label htmlFor="login-username">Username</label>
+            <input
+              id="login-username"
+              autoComplete="username"
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              required
+              autoFocus
+            />
           </div>
-        ) : null}
 
-        <button type="submit" className="btn primary auth-btn" disabled={isLoading}>
-          {isLoading ? (isSignup ? "Creating…" : "Signing in…") : isSignup ? "Create account" : "Sign in"}
-        </button>
+          <div className="field">
+            <label htmlFor="login-password">Password</label>
+            <input
+              id="login-password"
+              type="password"
+              autoComplete={isSignup ? "new-password" : "current-password"}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required
+            />
+          </div>
 
-        <p className="auth-toggle">
-          {isSignup ? "Already have an account?" : "New here?"}{" "}
-          <button type="button" className="auth-link" onClick={() => { setIsSignup(!isSignup); setError(""); }}>
-            {isSignup ? "Sign in" : "Create one"}
+          {error ? <p className="error-text" role="alert">{error}</p> : null}
+
+          <button type="submit" className="btn primary big" disabled={isLoading}>
+            {isSignup
+              ? isLoading ? "Making your account…" : "Make account"
+              : isLoading ? "Signing in…" : "Sign in"}
           </button>
-        </p>
 
-        {error ? <p className="error-text">{error}</p> : null}
+          <p className="login-switch">
+            {isSignup ? "Already have an account?" : "New to Crave?"}{" "}
+            <button
+              type="button"
+              className="text-btn"
+              onClick={() => withTransition(() => { setIsSignup(!isSignup); setError(""); })}
+            >
+              {isSignup ? "Sign in" : "Make an account"}
+            </button>
+          </p>
 
-        <div className="auth-demo">
-          <span className="auth-demo-label">Demo logins · password <code>password123</code></span>
-          <div className="catalog-row">
+          <div className="chips demo">
+            <span className="chips-label">Demo accounts</span>
             {DEMO_USERS.map((name) => (
-              <button
-                type="button"
-                key={name}
-                className="pill ai-example"
-                onClick={() => fillDemo(name)}
-              >
+              <button type="button" key={name} className="chip" onClick={() => fillDemo(name)}>
                 {name}
               </button>
             ))}
           </div>
-        </div>
-      </form>
+        </form>
+      </main>
     </div>
   );
 }

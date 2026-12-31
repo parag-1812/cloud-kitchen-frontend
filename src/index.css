@@ -1,50 +1,22 @@
-/* ============================================================
-   Crave — "Appetite" design system (v3)
-   A bright, warm, appetizing theme. Coral accent, fresh green
-   for veg/success, amber for cooking/money, on a warm canvas.
-   ============================================================ */
+/* Crave: pistachio ground, aubergine ink, turmeric highlight.
+   Chilli red is kept for spice, the logo and things that go wrong. */
 :root {
-  /* canvas + surfaces */
-  --bg: #fff7f1;
-  --surface: #ffffff;
-  --surface-2: #fdf3ec;
-  --elevated: #f3ebe4;
-  --border: rgba(40, 28, 20, 0.10);
-  --border-strong: rgba(40, 28, 20, 0.18);
+  --pistachio: #dcecc0;
+  --pistachio-deep: #c2dc97;
+  --paper: #ffffff;
+  --page: #f9fcf3;
+  --aubergine: #451a3d;
+  --aubergine-soft: #745069;
+  --turmeric: #ffb81c;
+  --chilli: #db2f1b;
+  --leaf: #3c7a2a;
+  --line: #d9e3c8;
+  --gutter: clamp(18px, 4vw, 56px);
 
-  /* text */
-  --ink: #241a12;
-  --ink-soft: #5c4f45;
-  --muted: #8d8077;
-  --faint: #b6a99f;
-
-  /* accent + semantic */
-  --accent: #ff5a3c;
-  --accent-2: #ff7a45;
-  --accent-ink: #e4431f;
-  --accent-soft: rgba(255, 90, 60, 0.12);
-  --green: #14b866;
-  --green-ink: #0f9152;
-  --green-soft: rgba(20, 184, 102, 0.14);
-  --amber: #f59e0b;
-  --amber-ink: #c77c05;
-  --amber-soft: rgba(245, 158, 11, 0.16);
-  --rose: #f0453a;
-  --rose-ink: #d12f25;
-  --rose-soft: rgba(240, 69, 58, 0.12);
-  --sky: #2e90fa;
-  --sky-ink: #1b73d4;
-  --sky-soft: rgba(46, 144, 250, 0.12);
-
-  --accent-grad: linear-gradient(135deg, #ff8a3c 0%, #ff5236 100%);
-  --radius: 16px;
-  --radius-sm: 11px;
-  --radius-lg: 22px;
-  --shadow: 0 20px 44px -24px rgba(60, 35, 20, 0.28);
-  --shadow-sm: 0 10px 24px -14px rgba(60, 35, 20, 0.22);
-  --ring: 0 0 0 3px var(--accent-soft);
-
-  --font: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font: "Anek Latin Variable", "Segoe UI", system-ui, sans-serif;
+  /* A soft overshoot, like food landing on a plate. */
+  --land: linear(0, 0.36 12%, 0.86 27%, 1.05 38%, 1.08 46%, 1.03 60%, 0.995 78%, 1);
+  --glide: cubic-bezier(0.22, 0.9, 0.24, 1);
 }
 
 *,
@@ -53,106 +25,69 @@
   box-sizing: border-box;
 }
 
-html,
 body {
+  margin: 0;
+  font-family: var(--font);
+  font-size: 1.0625rem;
+  line-height: 1.5;
+  color: var(--aubergine);
+  background: var(--page);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3, h4, p, dl, dd, ul, fieldset {
   margin: 0;
   padding: 0;
 }
+ul { list-style: none; }
+fieldset { border: 0; min-width: 0; }
 
-body {
-  font-family: var(--font);
-  color: var(--ink);
-  background:
-    radial-gradient(1000px 560px at 88% -12%, rgba(255, 138, 60, 0.16), transparent 58%),
-    radial-gradient(820px 520px at -5% 2%, rgba(20, 184, 102, 0.08), transparent 55%),
-    var(--bg);
-  background-attachment: fixed;
-  min-height: 100vh;
-  -webkit-font-smoothing: antialiased;
-  text-rendering: optimizeLegibility;
-  line-height: 1.5;
-}
-
-#root {
-  min-height: 100vh;
-}
-
-h1,
-h2,
-h3,
-h4 {
-  margin: 0;
-  color: var(--ink);
-  letter-spacing: -0.02em;
+h1, h2, h3, h4 {
   font-weight: 750;
-  line-height: 1.12;
+  line-height: 1.02;
+  text-wrap: balance;
 }
-
-h1 { font-size: 2rem; }
-h2 { font-size: 1.32rem; }
-h3 { font-size: 1.05rem; }
-
-p { margin: 0; }
-
-a {
-  color: var(--accent-ink);
-  text-decoration: none;
+h1 {
+  font-size: clamp(2.7rem, 5.4vw, 4.6rem);
+  font-stretch: 78%;
+  font-weight: 800;
+  line-height: 0.94;
+  letter-spacing: -0.015em;
 }
-
-button {
-  font-family: inherit;
+h2 {
+  font-size: clamp(1.7rem, 2.6vw, 2.2rem);
+  font-stretch: 84%;
 }
+h3 { font-size: 1.3rem; font-stretch: 90%; }
+h4 { font-size: 1.15rem; line-height: 1.15; }
 
-code {
-  font-family: "SF Mono", ui-monospace, Menlo, monospace;
-  background: var(--surface-2);
-  padding: 2px 6px;
-  border-radius: 6px;
-  font-size: 0.85em;
-  color: var(--accent-ink);
+button, input, textarea, select {
+  font: inherit;
+  color: inherit;
 }
+button { cursor: pointer; }
+button:disabled { cursor: not-allowed; }
 
-/* Form controls — shared base */
-input,
-textarea,
+:focus-visible {
+  outline: 3px solid var(--turmeric);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--aubergine);
+}
+::selection { background: var(--turmeric); }
+
+input:not([type="radio"], [type="checkbox"]),
 select {
-  font-family: inherit;
-  font-size: 0.95rem;
-  color: var(--ink);
-  background: var(--surface);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
-  padding: 11px 14px;
   width: 100%;
-  outline: none;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  min-height: 48px;
+  padding: 8px 14px;
+  background: var(--paper);
+  border: 2px solid var(--pistachio-deep);
+  border-radius: 10px;
+  transition: border-color 0.2s;
 }
-
+input:not([type="radio"], [type="checkbox"]):focus,
+select:focus { border-color: var(--aubergine); }
 input::placeholder,
-textarea::placeholder {
-  color: var(--faint);
-}
-
-input:focus,
-textarea:focus,
-select:focus {
-  border-color: var(--accent);
-  box-shadow: var(--ring);
-}
-
-select {
-  appearance: none;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%238d8077' stroke-width='1.6' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 14px center;
-  padding-right: 38px;
-}
-
-::-webkit-scrollbar { width: 10px; height: 10px; }
-::-webkit-scrollbar-thumb { background: #e7ddd4; border-radius: 10px; }
-::-webkit-scrollbar-track { background: transparent; }
-
-::selection {
-  background: var(--accent-soft);
-  color: var(--accent-ink);
-}
+textarea::placeholder { color: #8b7484; }
+input[type="checkbox"],
+input[type="radio"] { accent-color: var(--aubergine); }
