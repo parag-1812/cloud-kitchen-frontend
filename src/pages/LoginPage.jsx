@@ -5,7 +5,8 @@ import { Wordmark } from "../components/Logo";
 import Plate from "../components/Plate";
 import { navigateWithTransition, prefersReducedMotion, withTransition } from "../utils/motion";
 
-const DEMO_USERS = ["customer", "kitchen", "admin"];
+// The admin demo exists only on a local backend, never on the live site.
+const DEMO_USERS = import.meta.env.DEV ? ["customer", "kitchen", "admin"] : ["customer", "kitchen"];
 
 const ROLES = [
   { value: "USER", label: "Order food" },
