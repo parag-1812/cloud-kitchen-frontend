@@ -1,18 +1,25 @@
 import { useEffect, useState } from "react";
 import KitchenDashboard from "../components/KitchenDashboard";
-import KitchenInventory from "../components/KitchenInventory";
-import KitchenOnboarding from "../components/KitchenOnboarding";
-import EarningsTiles from "../components/EarningsTiles";
-import { getApiErrorMessage, getKitchenEarnings, getMyKitchen } from "../api/ordersApi";
-
-const rs = (n) => `Rs. ${Number(n || 0).toFixed(0)}`;
+import PageHead from "../components/PageHead";
+import PartnerOnboarding from "../components/PartnerOnboarding";
+import StockPicker from "../components/StockPicker";
+import {
+  getApiErrorMessage,
+  getKitchenEarnings,
+  getKitchenStock,
+  getMyKitchen,
+  registerKitchen,
+  updateKitchenStock,
+} from "../api/ordersApi";
+import { rupees } from "../utils/format";
+import { withTransition } from "../utils/motion";
 
 function KitchenPage() {
   const [myKitchen, setMyKitchen] = useState(null);
   const [earnings, setEarnings] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState("");
-  const [tab, setTab] = useState("queue");
+  const [tab, setTab] = useState("orders");
 
   useEffect(() => {
     let active = true;
@@ -35,77 +42,52 @@ function KitchenPage() {
     };
   }, []);
 
-  if (isLoading) {
-    return (
-      <div className="page-grid">
-        <section className="panel">
-          <p className="meta-line">Loading your kitchen…</p>
-        </section>
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className="page-grid">
-        <section className="panel">
-          <p className="error-text">{error}</p>
-        </section>
-      </div>
-    );
-  }
+  if (isLoading) return <p className="wrap empty">Opening your kitchen…</p>;
+  if (error) return <p className="wrap error-text" role="alert">{error}</p>;
 
   if (!myKitchen) {
     return (
-      <div className="page-grid">
-        <KitchenOnboarding onRegistered={(k) => setMyKitchen(k)} />
-      </div>
+      <PartnerOnboarding
+        title="Put your kitchen on the map"
+        blurb="Tell us what you're called and where you cook. Nearby orders you can make will come to you."
+        nameLabel="Kitchen name"
+        placeholder="Spice Route Kitchen"
+        submitLabel="Open my kitchen"
+        plate="tandoori chicken with onion, lemon and mint, dry"
+        askVeg
+        register={registerKitchen}
+        onRegistered={(k) => withTransition(() => setMyKitchen(k))}
+      />
     );
   }
 
   return (
-    <div className="page-grid">
-      <section className="panel compact">
-        <div className="panel-header">
-          <div>
-            <h2>{myKitchen.name}</h2>
-            <p className="meta-line">
-              {myKitchen.vegetarianOnly ? "Pure veg" : "Veg & non-veg"} ·{" "}
-              {myKitchen.stockCount} ingredients in stock · Kitchen #{myKitchen.id}
-            </p>
-          </div>
-        </div>
-        {earnings ? (
-          <EarningsTiles
-            tiles={[
-              { label: "Orders", value: earnings.orders },
-              { label: "Gross", value: rs(earnings.gross) },
-              { label: "Platform fee", value: rs(earnings.commission) },
-              { label: "Your payout", value: rs(earnings.payout), accent: true },
-            ]}
-          />
-        ) : null}
-        <div className="seg">
-          <button
-            className={`seg-btn ${tab === "queue" ? "on" : ""}`}
-            onClick={() => setTab("queue")}
-          >
-            Order Queue
-          </button>
-          <button
-            className={`seg-btn ${tab === "inventory" ? "on" : ""}`}
-            onClick={() => setTab("inventory")}
-          >
-            Inventory
-          </button>
-        </div>
-      </section>
-      {tab === "queue" ? (
+    <>
+      <PageHead
+        title={myKitchen.name}
+        note={`Kitchen ${myKitchen.id}, ${myKitchen.vegetarianOnly ? "vegetarian only" : "veg and non-veg"}`}
+        figures={earnings && [
+          ["Your share", rupees(earnings.payout)],
+          ["Orders", earnings.orders],
+          ["Order value", rupees(earnings.gross)],
+          ["Crave's share", rupees(earnings.commission)],
+        ]}
+        tabs={[["orders", "Orders"], ["stock", "Stock"]]}
+        tab={tab}
+        onTab={setTab}
+      />
+      {tab === "orders" ? (
         <KitchenDashboard kitchenId={myKitchen.id} />
       ) : (
-        <KitchenInventory kitchenId={myKitchen.id} />
+        <StockPicker
+          title="What's in your kitchen"
+          blurb="Tick what you have. Orders go to the kitchen that can cover most of the dish."
+          ownerId={myKitchen.id}
+          loadStock={getKitchenStock}
+          saveStock={updateKitchenStock}
+        />
       )}
-    </div>
+    </>
   );
 }
 

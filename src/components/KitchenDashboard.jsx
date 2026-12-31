@@ -1,139 +1,97 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  getApiErrorMessage,
-  getKitchenOrders,
-  ORDER_STATUS,
-  updateOrderStatus,
-} from "../api/ordersApi";
+import { useCallback, useEffect, useState } from "react";
+import { getApiErrorMessage, getKitchenOrders, ORDER_STATUS, updateOrderStatus } from "../api/ordersApi";
+import { rupees } from "../utils/format";
+import { withTransition } from "../utils/motion";
+import { orderTitle } from "../utils/order";
 import OrderDish from "./OrderDish";
+import Rail from "./Rail";
 
-const nextStatusAction = {
-  [ORDER_STATUS.KITCHEN_ASSIGNED]: {
-    label: "Start Cooking",
-    nextStatus: ORDER_STATUS.COOKING,
-  },
-  [ORDER_STATUS.COOKING]: {
-    label: "Mark Ready",
-    nextStatus: ORDER_STATUS.READY,
-  },
-  [ORDER_STATUS.READY]: {
-    label: "Mark Delivered",
-    nextStatus: ORDER_STATUS.DELIVERED,
-  },
+const S = ORDER_STATUS;
+const STAGES = [
+  { title: "New", statuses: [S.CREATED, S.VALIDATED, S.KITCHEN_ASSIGNED], empty: "New orders land here." },
+  { title: "Cooking", statuses: [S.COOKING], empty: "Nothing on the stove." },
+  { title: "Ready", statuses: [S.READY], empty: "Nothing waiting for pickup." },
+  { title: "Finished", statuses: [S.DELIVERED, S.CANCELLED], empty: "Finished orders end up here." },
+];
+const NEXT = {
+  [S.KITCHEN_ASSIGNED]: { label: "Start cooking", status: S.COOKING },
+  [S.COOKING]: { label: "Mark ready", status: S.READY },
+  [S.READY]: { label: "Mark delivered", status: S.DELIVERED },
 };
 
 function KitchenDashboard({ kitchenId }) {
   const [orders, setOrders] = useState([]);
-  const [isLoading, setIsLoading] = useState(false);
-  const [errorMessage, setErrorMessage] = useState("");
-  const [activeOrderId, setActiveOrderId] = useState(null);
-
-  const hasValidKitchenId = Number.isInteger(kitchenId) && kitchenId > 0;
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [busyId, setBusyId] = useState(null);
 
   const loadOrders = useCallback(async () => {
-    if (!hasValidKitchenId) {
-      setOrders([]);
-      return;
-    }
-
-    setIsLoading(true);
-    setErrorMessage("");
+    setError("");
     try {
       const result = await getKitchenOrders(kitchenId);
-      setOrders(result);
-    } catch (error) {
-      setErrorMessage(getApiErrorMessage(error));
-    } finally {
+      withTransition(() => {
+        setOrders(result);
+        setIsLoading(false);
+      });
+    } catch (err) {
+      setError(getApiErrorMessage(err));
       setIsLoading(false);
     }
-  }, [hasValidKitchenId, kitchenId]);
+  }, [kitchenId]);
 
   useEffect(() => {
-    loadOrders();
+    (async () => loadOrders())();
   }, [loadOrders]);
 
-  async function progressOrder(orderId, status) {
-    const action = nextStatusAction[status];
-    if (!action) {
-      return;
-    }
-    setActiveOrderId(orderId);
-    setErrorMessage("");
+  async function advance(order) {
+    setBusyId(order.orderId);
     try {
-      await updateOrderStatus(orderId, action.nextStatus);
+      await updateOrderStatus(order.orderId, NEXT[order.status].status);
       await loadOrders();
-    } catch (error) {
-      setErrorMessage(getApiErrorMessage(error));
+    } catch (err) {
+      setError(getApiErrorMessage(err));
     } finally {
-      setActiveOrderId(null);
+      setBusyId(null);
     }
   }
 
-  const sortedOrders = useMemo(() => {
-    return [...orders].sort((a, b) => b.orderId - a.orderId);
-  }, [orders]);
+  const columns = STAGES.map((stage) => ({
+    ...stage,
+    items: orders
+      .filter((o) => stage.statuses.includes(o.status))
+      .sort((a, b) => b.orderId - a.orderId)
+      .map((order) => ({
+        id: order.orderId,
+        order,
+        action: NEXT[order.status]?.label,
+        onAction: () => advance(order),
+      })),
+  }));
 
   return (
-    <section className="panel">
-      <div className="panel-header">
-        <h2>Kitchen Queue</h2>
-        <button
-          className="btn secondary"
-          onClick={loadOrders}
-          disabled={isLoading || !hasValidKitchenId}
-        >
-          {isLoading ? "Refreshing..." : "Refresh"}
+    <section className="wrap wide">
+      <div className="section-head">
+        <h2>Orders</h2>
+        <button className="btn" onClick={() => { setIsLoading(true); loadOrders(); }} disabled={isLoading}>
+          {isLoading ? "Checking…" : "Check for new orders"}
         </button>
       </div>
-
-      {!hasValidKitchenId ? (
-        <p className="meta-line">Enter a valid kitchen ID to load orders.</p>
-      ) : null}
-
-      {errorMessage ? <p className="error-text">{errorMessage}</p> : null}
-
-      {!isLoading && hasValidKitchenId && sortedOrders.length === 0 ? (
-        <p className="meta-line">No active orders for kitchen #{kitchenId}.</p>
-      ) : null}
-
-      <div className="order-list">
-        {sortedOrders.map((order) => {
-          const action = nextStatusAction[order.status];
-
-          return (
-            <article className="order-card" key={order.orderId}>
-              <div className="order-head">
-                <h3>Order #{order.orderId}</h3>
-                <span className={`badge status-${order.status?.toLowerCase()}`}>
-                  {order.status}
-                </span>
-              </div>
-
-              <div className="order-meta">
-                <span>Customer #{order.customerId}</span>
-                <span>Rs. {order.totalPrice?.toFixed?.(2) ?? order.totalPrice}</span>
-                <span>{order.totalPrepTime} min</span>
-              </div>
-
-              <OrderDish order={order} />
-
-              {action ? (
-                <div className="action-row">
-                  <button
-                    className="btn primary"
-                    onClick={() => progressOrder(order.orderId, order.status)}
-                    disabled={activeOrderId === order.orderId}
-                  >
-                    {activeOrderId === order.orderId
-                      ? "Updating..."
-                      : action.label}
-                  </button>
-                </div>
-              ) : null}
-            </article>
-          );
-        })}
-      </div>
+      {error ? <p className="error-text" role="alert">{error}</p> : null}
+      <Rail
+        columns={columns}
+        busyId={busyId}
+        renderTicket={({ order }) => (
+          <>
+            <p className="ticket-no">
+              <strong>{order.orderId}</strong>
+              <span>{order.status === S.CANCELLED ? "Cancelled" : `${order.totalPrepTime} min`}</span>
+              <span>{rupees(order.totalPrice)}</span>
+            </p>
+            <h4>{orderTitle(order)}</h4>
+            <OrderDish order={order} />
+          </>
+        )}
+      />
     </section>
   );
 }

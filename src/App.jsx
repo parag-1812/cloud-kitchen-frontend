@@ -1,4 +1,4 @@
-import { Link, Route, Routes, useLocation, Navigate, useNavigate } from "react-router-dom";
+import { Route, Routes, Navigate, useNavigate } from "react-router-dom";
 import CustomerPage from "./pages/CustomerPage";
 import KitchenPage from "./pages/KitchenPage";
 import LoginPage from "./pages/LoginPage";
@@ -6,57 +6,37 @@ import ProtectedRoute from "./components/ProtectedRoute";
 import "./App.css";
 import AdminPage from "./pages/AdminPage";
 import SupplierPage from "./pages/SupplierPage";
-import Logo from "./components/Logo";
+import { Wordmark } from "./components/Logo";
+import { navigateWithTransition } from "./utils/motion";
 
-function NavLink({ to, children }) {
-  const location = useLocation();
-  const isActive =
-    to === "/" ? location.pathname === "/" : location.pathname.startsWith(to);
-
-  return (
-    <Link to={to} className={`nav-link ${isActive ? "active" : ""}`}>
-      {children}
-    </Link>
-  );
+/** The signed-in username, read from the token for display only. */
+function currentUser() {
+  try {
+    return JSON.parse(atob(localStorage.getItem("token").split(".")[1])).sub || "";
+  } catch {
+    return "";
+  }
 }
 
 function AppLayout({ children }) {
   const navigate = useNavigate();
-  const role = localStorage.getItem("role");
 
   const handleLogout = () => {
     localStorage.removeItem("token");
     localStorage.removeItem("role");
-    navigate("/login");
+    navigateWithTransition(navigate, "/login");
   };
 
   return (
-    <div className="app-layout">
+    <div className="shell">
       <header className="topbar">
-        <div className="brand">
-          <span className="brand-logo"><Logo size={40} /></span>
-          <div className="brand-text">
-            <span className="brand-name">Crave</span>
-            <span className="brand-tag">Any dish, your way</span>
-          </div>
+        <Wordmark size={34} />
+        <div className="who">
+          <span>{currentUser()}</span>
+          <button onClick={handleLogout} className="btn quiet">Sign out</button>
         </div>
-
-        <nav className="nav-tabs">
-          {role === "USER" && <NavLink to="/">Customer</NavLink>}
-          {role === "KITCHEN" && <NavLink to="/kitchen">Kitchen</NavLink>}
-          {role === "SUPPLIER" && <NavLink to="/supplier">Supplier</NavLink>}
-          {role === "ADMIN" && <NavLink to="/admin">Admin</NavLink>}
-          <button onClick={handleLogout} className="logout-btn">
-            Logout
-          </button>
-        </nav>
       </header>
-
-      <main className="main-content">{children}</main>
-
-      <footer className="footer-note">
-        Frontend secured with JWT authentication.
-      </footer>
+      <main>{children}</main>
     </div>
   );
 }
